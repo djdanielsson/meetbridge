@@ -21,8 +21,8 @@ class BrowserWindow {
   isDestroyed() {
     return false;
   }
-  static fromWebContents() {
-    return null;
+  static fromWebContents(contents) {
+    return contents.window;
   }
 }
 const app = {
@@ -46,7 +46,8 @@ test('other sites never replace the meeting window; popups are guarded', () => {
     windows.map((window) => window.url),
     ['https://meet.google.com/abc-defg-hij', 'https://example.com/login'],
   );
-  assert.strictEqual(windows[1].title, 'https://example.com');
+  // The title is only set from a committed page, never from a pending URL.
+  assert.strictEqual(windows[1].title, undefined);
 
   const contents = {
     on: (name, handler) => (contents[name] = handler),
@@ -54,7 +55,19 @@ test('other sites never replace the meeting window; popups are guarded', () => {
   };
   handlers['web-contents-created']({}, contents);
   assert.strictEqual(contents.open({ url: 'https://evil.example/' }).action, 'deny');
-  assert.strictEqual(contents.open({ url: 'https://accounts.google.com/' }).action, 'allow');
+  const popup = contents.open({ url: 'https://accounts.google.com/' });
+  assert.strictEqual(popup.action, 'allow');
+  assert.strictEqual(popup.overrideBrowserWindowOptions.frame, true);
+
+  contents.window = new BrowserWindow();
+  for (const [url, title] of [
+    ['https://example.com/a', 'https://example.com'],
+    ['about:blank', 'Untrusted page'],
+  ]) {
+    contents.getURL = () => url;
+    contents['page-title-updated']({ preventDefault() {} });
+    assert.strictEqual(contents.window.title, title, url);
+  }
   for (const [url, blocked] of [
     ['file:///tmp/x.html', true],
     ['https://example.com/', false],

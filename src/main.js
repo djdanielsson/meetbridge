@@ -682,9 +682,9 @@ const WEB_PREFERENCES = {
 function showOriginInTitle(contents) {
   const update = (event) => {
     const url = contents.getURL();
-    if (!isWebURL(url) || isMeetURL(url)) return;
+    if (url === APP_HOME_URL || isMeetURL(url)) return;
     event.preventDefault();
-    BrowserWindow.fromWebContents(contents)?.setTitle(getOrigin(url));
+    BrowserWindow.fromWebContents(contents)?.setTitle(isWebURL(url) ? getOrigin(url) : 'Untrusted page');
   };
   contents.on('page-title-updated', update);
   contents.on('did-navigate', update);
@@ -694,7 +694,18 @@ function showOriginInTitle(contents) {
 function secureWebContents(contents) {
   contents.setWindowOpenHandler(({ url }) => {
     if (isStreamDeckControlURL(url) || !isWebURL(url)) return { action: 'deny' };
-    if (isMeetURL(url) || isGoogleAuthURL(url)) return { action: 'allow' };
+    // Overrides the page's window.open features, so a popup cannot hide the title bar that shows its origin.
+    if (isMeetURL(url) || isGoogleAuthURL(url)) {
+      const overrideBrowserWindowOptions = {
+        frame: true,
+        titleBarStyle: 'default',
+        transparent: false,
+        fullscreen: false,
+        kiosk: false,
+        alwaysOnTop: false,
+      };
+      return { action: 'allow', overrideBrowserWindowOptions };
+    }
     openLinkWindow(url);
     return { action: 'deny' };
   });
@@ -717,7 +728,6 @@ function openLinkWindow(url) {
       linkWindow = null;
     });
   }
-  linkWindow.setTitle(getOrigin(url));
   linkWindow.loadURL(url);
   linkWindow.show();
   linkWindow.focus();
