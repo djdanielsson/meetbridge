@@ -680,14 +680,18 @@ const WEB_PREFERENCES = {
 
 // Electron has no address bar: the title shows the origin of every page that is not Meet or the home screen.
 function showOriginInTitle(contents) {
+  // The committed URL: getURL() can already report a pending load while the old page is still shown.
+  let url = '';
   const update = (event) => {
-    const url = contents.getURL();
     if (url === APP_HOME_URL || isMeetURL(url)) return;
     event.preventDefault();
     BrowserWindow.fromWebContents(contents)?.setTitle(isWebURL(url) ? getOrigin(url) : 'Untrusted page');
   };
   contents.on('page-title-updated', update);
-  contents.on('did-navigate', update);
+  contents.on('did-navigate', (event, committedURL) => {
+    url = committedURL;
+    update(event);
+  });
 }
 
 // Applies to every window, popups included.

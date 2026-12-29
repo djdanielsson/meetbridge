@@ -64,7 +64,8 @@ test('other sites never replace the meeting window; popups are guarded', () => {
     ['https://example.com/a', 'https://example.com'],
     ['about:blank', 'Untrusted page'],
   ]) {
-    contents.getURL = () => url;
+    contents['did-navigate']({ preventDefault() {} }, url);
+    contents.getURL = () => 'https://pending.example/';
     contents['page-title-updated']({ preventDefault() {} });
     assert.strictEqual(contents.window.title, title, url);
   }
