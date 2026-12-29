@@ -5,7 +5,6 @@ const {
   desktopCapturer,
   dialog,
   ipcMain,
-  shell,
   session,
   systemPreferences,
 } = require('electron');
@@ -33,6 +32,7 @@ const STREAM_DECK_ACTIONS = [
 ];
 
 let mainWindow = null;
+let linkWindow = null;
 let pendingURL = null;
 let pendingStreamDeckAction = null;
 let streamDeckServer = null;
@@ -671,7 +671,62 @@ function configurePermissions() {
   );
 }
 
+const WEB_PREFERENCES = {
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  webSecurity: true,
+};
+
+// Electron has no address bar: the title shows the origin of every page that is not Meet or the home screen.
+function showOriginInTitle(contents) {
+  const update = (event) => {
+    const url = contents.getURL();
+    if (!isWebURL(url) || isMeetURL(url)) return;
+    event.preventDefault();
+    BrowserWindow.fromWebContents(contents)?.setTitle(getOrigin(url));
+  };
+  contents.on('page-title-updated', update);
+  contents.on('did-navigate', update);
+}
+
+// Applies to every window, popups included.
+function secureWebContents(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isStreamDeckControlURL(url) || !isWebURL(url)) return { action: 'deny' };
+    if (isMeetURL(url) || isGoogleAuthURL(url)) return { action: 'allow' };
+    openLinkWindow(url);
+    return { action: 'deny' };
+  });
+
+  const guard = (event, url) => {
+    if (url === APP_HOME_URL || url.startsWith('devtools:')) return;
+    if (!isWebURL(url) || isStreamDeckControlURL(url)) event.preventDefault();
+  };
+  contents.on('will-navigate', guard);
+  contents.on('will-redirect', guard);
+
+  showOriginInTitle(contents);
+}
+
+// Other sites never replace the meeting window.
+function openLinkWindow(url) {
+  if (!linkWindow || linkWindow.isDestroyed()) {
+    linkWindow = new BrowserWindow({ width: 1100, height: 800, webPreferences: WEB_PREFERENCES });
+    linkWindow.on('closed', () => {
+      linkWindow = null;
+    });
+  }
+  linkWindow.setTitle(getOrigin(url));
+  linkWindow.loadURL(url);
+  linkWindow.show();
+  linkWindow.focus();
+  return linkWindow;
+}
+
 function createWindow(targetURL = null) {
+  if (targetURL && !isMeetURL(targetURL)) return openLinkWindow(targetURL);
+
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.show();
     mainWindow.focus();
@@ -686,29 +741,7 @@ function createWindow(targetURL = null) {
     minHeight: 650,
     title: 'MeetBridge',
     backgroundColor: '#f4f7fb',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isStreamDeckControlURL(url)) return { action: 'deny' };
-    if (isWebURL(url) && (isMeetURL(url) || isGoogleAuthURL(url))) return { action: 'allow' };
-    if (isWebURL(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith('file:') || url.startsWith('devtools:')) return;
-    if (isStreamDeckControlURL(url)) {
-      event.preventDefault();
-      return;
-    }
-    if (!isWebURL(url)) event.preventDefault();
+    webPreferences: { ...WEB_PREFERENCES, preload: path.join(__dirname, 'preload.js') },
   });
 
   mainWindow.on('closed', () => {
@@ -733,7 +766,7 @@ function isGoogleAuthURL(value) {
 }
 
 ipcMain.handle('open-meeting', (event, value) => {
-  if (!event.senderFrame.url.startsWith('file:')) {
+  if (!isAppHome(event.sender)) {
     return { ok: false, message: 'Only the MeetBridge home screen can open a link.' };
   }
   const targetURL = normalizeMeetURL(value);
@@ -834,6 +867,8 @@ if (!hasSingleInstance) {
     }
   });
 
+  app.on('web-contents-created', (_event, contents) => secureWebContents(contents));
+
   app.whenReady().then(async () => {
     loadRememberedMeetApprovals();
     configurePermissions();
@@ -852,7 +887,7 @@ if (!hasSingleInstance) {
   });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow) createWindow();
   });
 
   app.on('window-all-closed', () => {
