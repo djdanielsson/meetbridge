@@ -1,6 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const Module = require('node:module');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'meetbridge-'));
 
 const handlers = {};
 const windows = [];
@@ -29,6 +34,7 @@ const app = {
   on: (name, handler) => (handlers[name] = handler),
   whenReady: () => new Promise(() => {}),
   isReady: () => true,
+  getPath: () => userData,
   setAsDefaultProtocolClient() {},
   requestSingleInstanceLock: () => true,
 };
@@ -37,6 +43,12 @@ Module._load = function (name, ...rest) {
   return name === 'electron' ? { app, BrowserWindow, ipcMain: { handle() {} } } : load.call(this, name, ...rest);
 };
 require('../src/main.js');
+
+test('the homepage setting opens Google Meet when there is no link', () => {
+  fs.writeFileSync(path.join(userData, 'settings.json'), '{"openMeetHome":true}');
+  handlers.activate();
+  assert.strictEqual(windows[0].url, 'https://meet.google.com/');
+});
 
 test('other sites never replace the meeting window; popups are guarded', () => {
   const open = (url) => handlers['open-url']({ preventDefault() {} }, url);

@@ -5,6 +5,7 @@ const {
   desktopCapturer,
   dialog,
   ipcMain,
+  Menu,
   session,
   systemPreferences,
 } = require('electron');
@@ -221,6 +222,57 @@ function forgetRememberedMeetApprovals() {
     return false;
   }
   return true;
+}
+
+function settingsPath() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+function opensMeetHome() {
+  try {
+    return JSON.parse(fs.readFileSync(settingsPath(), 'utf8')).openMeetHome === true;
+  } catch {
+    return false;
+  }
+}
+
+function setApplicationMenu() {
+  const openMeetHome = {
+    label: 'Open Google Meet Homepage on Launch',
+    type: 'checkbox',
+    checked: opensMeetHome(),
+    click: (item) => {
+      try {
+        fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+        fs.writeFileSync(settingsPath(), JSON.stringify({ openMeetHome: item.checked }));
+      } catch (error) {
+        item.checked = !item.checked;
+        console.error('Could not save MeetBridge settings:', error);
+      }
+    },
+  };
+  const appMenu = [
+    { role: 'about' },
+    { type: 'separator' },
+    openMeetHome,
+    { type: 'separator' },
+    { role: 'services' },
+    { type: 'separator' },
+    { role: 'hide' },
+    { role: 'hideOthers' },
+    { role: 'unhide' },
+    { type: 'separator' },
+    { role: 'quit' },
+  ];
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { label: app.name, submenu: appMenu },
+      { role: 'fileMenu' },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' },
+    ]),
+  );
 }
 
 function streamDeckSecretPath() {
@@ -762,7 +814,8 @@ function createWindow(targetURL = null) {
     mainWindow = null;
   });
 
-  if (targetURL) mainWindow.loadURL(targetURL);
+  const startURL = targetURL || (opensMeetHome() ? `https://${MEET_HOST}/` : null);
+  if (startURL) mainWindow.loadURL(startURL);
   else mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
   return mainWindow;
@@ -886,6 +939,7 @@ if (!hasSingleInstance) {
   app.whenReady().then(async () => {
     loadRememberedMeetApprovals();
     configurePermissions();
+    setApplicationMenu();
     await startStreamDeckServer();
     const targetURL = pendingURL || launchTargetFromArguments(process.argv);
     createWindow(targetURL);
