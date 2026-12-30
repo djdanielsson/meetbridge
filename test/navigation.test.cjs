@@ -115,12 +115,9 @@ Module._load = function (name, ...rest) {
 };
 require('../src/main.js');
 
-test('the homepage setting opens Google Meet when there is no link', () => {
-  fs.writeFileSync(path.join(userData, 'settings.json'), '{"openMeetHome":true}');
+test('the app starts on the home screen', () => {
   handlers.activate();
-  const [meet] = views;
-  assert.strictEqual(meet.webContents.url, 'https://meet.google.com/');
-  assert.strictEqual(meet.visible, true);
+  assert.strictEqual(views[0].visible, false);
 });
 
 test('other sites never replace the meeting window; popups are guarded', () => {
@@ -174,7 +171,7 @@ test('the sidebar switches screens and the call survives', async () => {
   ipc['set-view']({ sender: meet.webContents }, 'meet');
   assert.strictEqual(meet.visible, false, 'only the shell can switch screens');
 
-  // The homepage link must not replace a meeting that is in progress.
+  // The Meet homepage must not replace a meeting that is in progress.
   assert.strictEqual(ipc['open-meeting'](homeEvent, 'https://meet.google.com/').ok, true);
   assert.strictEqual(meet.webContents.url, 'https://meet.google.com/abc-defg-hij');
   assert.strictEqual(meet.visible, true);

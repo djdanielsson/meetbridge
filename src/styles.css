@@ -209,42 +209,6 @@ body[data-view='meet'] .band {
   color: #76849a;
   font-size: 13px;
 }
-.home-link-row {
-  margin: 15px 0 0;
-  color: #8793a6;
-  font-size: 11px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 32px;
-}
-.home-link-row p {
-  margin: 0;
-}
-.launch-option {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: inherit;
-  font-weight: 400;
-}
-.launch-option input {
-  flex: none;
-  height: auto;
-  margin: 0;
-}
-.home-link-row a {
-  color: #3476e5;
-  font-weight: 650;
-  text-decoration: none;
-}
-.home-link-row a:hover {
-  text-decoration: underline;
-}
-.home-link-row a span {
-  margin-left: 3px;
-}
 label {
   display: block;
   margin-bottom: 8px;

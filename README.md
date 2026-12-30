@@ -35,7 +35,7 @@ Install the Git hooks once with `brew install pre-commit` and `pre-commit instal
 
 ## Link routing
 
-- On the home screen, choose **go to the Google Meet homepage** to open `meet.google.com` inside MeetBridge, or paste a specific meeting link in the join field.
+- On the home screen, paste a meeting link in the join field.
 
 ### Enable the bundled Safari extension
 
@@ -59,7 +59,7 @@ If MeetBridge does not appear in Safari's Extensions settings or the bundled ext
 This is a temporary development install. Safari removes temporary extensions when you quit Safari, so repeat these steps after restarting Safari. Keep the repository folder in place while using the temporary extension.
 
 - Clicked Google Meet links in Safari and direct visits to `meet.google.com` are forwarded to MeetBridge. This also covers a Meet link opened from Slack when Safari is the default browser; Safari closes the temporary tab after forwarding a direct Meet navigation.
-- To skip the MeetBridge home screen, select **Open Google Meet homepage directly when application starts** on the home screen. The sidebar switches between **Home**, **Meet** and **Stream Deck** (also in the **View** menu, ⌘1 to ⌘3), and Meet stays open while you use the other screens. Drag the window by the sidebar or the top edge of a screen. If a meeting link arrives during a call, MeetBridge asks before it leaves the call.
+- The sidebar switches between **Home**, **Meet** and **Stream Deck** (also in the **View** menu, ⌘1 to ⌘3), and Meet stays open while you use the other screens. Drag the window by the sidebar or the top edge of a screen. If a meeting link arrives during a call, MeetBridge asks before it leaves the call.
 - To have links from other apps open MeetBridge directly, select it as the default browser in **System Settings → Desktop & Dock**. Non-Meet links then open in MeetBridge's normal browser window.
 - The app validates custom-scheme links and only opens `https://meet.google.com` in the meeting window.
 

@@ -1,7 +1,6 @@
 const form = document.querySelector('#join-form');
 const input = document.querySelector('#meeting-link');
 const status = document.querySelector('#status');
-const mainMeetLink = document.querySelector('#main-meet-link');
 const deviceCheckButton = document.querySelector('#device-check-button');
 const deviceCheckStatus = document.querySelector('#device-check-status');
 const forgetMeetApprovalButton = document.querySelector('#forget-meet-approval-button');
@@ -24,25 +23,6 @@ form.addEventListener('submit', async (event) => {
   const result = await window.meetBridge.openMeeting(input.value);
   status.textContent = result.message;
   status.dataset.error = result.ok ? 'false' : 'true';
-});
-
-mainMeetLink.addEventListener('click', async (event) => {
-  event.preventDefault();
-  const result = await window.meetBridge.openMeeting(mainMeetLink.href);
-  status.textContent = result.message;
-  status.dataset.error = result.ok ? 'false' : 'true';
-});
-
-const openMeetHome = document.querySelector('#open-meet-home');
-window.meetBridge.getOpenMeetHome().then((enabled) => {
-  openMeetHome.checked = enabled;
-});
-openMeetHome.addEventListener('change', async () => {
-  const result = await window.meetBridge.setOpenMeetHome(openMeetHome.checked);
-  if (result.ok) return;
-  openMeetHome.checked = !openMeetHome.checked;
-  status.textContent = result.message;
-  status.dataset.error = 'true';
 });
 
 async function checkInputDevice(name, kind) {

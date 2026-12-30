@@ -27,6 +27,18 @@ const VIEWS = [
   { id: 'deck', label: 'Stream Deck' },
 ];
 // Makes the top of Google's page move the window, then gives its controls their clicks back.
+// The .screen background from styles.css, laid over Meet. Multiply keeps Meet text readable. Off during a call.
+const MEET_TINT_CSS = `
+  html:not([data-meetbridge-call]) body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    pointer-events: none;
+    mix-blend-mode: multiply;
+    background: radial-gradient(ellipse at 82% 7%, rgba(171, 204, 255, 0.36), transparent 544px), #f4f7fb;
+  }
+`;
 const MEET_DRAG_CSS = `
   html::before {
     content: "" !important; position: fixed !important;
@@ -250,18 +262,6 @@ function forgetRememberedMeetApprovals() {
     return false;
   }
   return true;
-}
-
-function settingsPath() {
-  return path.join(app.getPath('userData'), 'settings.json');
-}
-
-function opensMeetHome() {
-  try {
-    return JSON.parse(fs.readFileSync(settingsPath(), 'utf8')).openMeetHome === true;
-  } catch {
-    return false;
-  }
 }
 
 // The View menu roles act on the window's own page, which is only the shell in the main window.
@@ -893,13 +893,16 @@ async function checkCall() {
     (await contents.executeJavaScript(`(${runMeetBridgeControl.toString()})("in-call")`).catch(() => false));
   if (!meetView || live === inCall) return;
   inCall = live;
+  contents
+    .executeJavaScript(`document.documentElement.toggleAttribute('data-meetbridge-call', ${live})`)
+    .catch(() => {});
   sendState();
 }
 
 // Never replace a live call without asking.
 function loadMeeting(url) {
   const { webContents } = meetView;
-  // The homepage link must not reload a Meet page that can hold a call.
+  // The Meet homepage must not replace a Meet page that can hold a call.
   if (url === `https://${MEET_HOST}/` && onMeetPage()) return;
   if (!inCall) return webContents.loadURL(url);
   if (webContents.getURL() === url) return;
@@ -950,7 +953,10 @@ function createMainWindow() {
   webContents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) dragCSSKey = null;
   });
-  webContents.on('dom-ready', () => setMeetDrag(!mainWindow?.isFullScreen()));
+  webContents.on('dom-ready', () => {
+    setMeetDrag(!mainWindow?.isFullScreen());
+    if (isMeetURL(webContents.getURL())) webContents.insertCSS(MEET_TINT_CSS, { cssOrigin: 'user' });
+  });
   mainWindow.on('enter-full-screen', () => {
     setMeetDrag(false);
     sendState();
@@ -991,7 +997,7 @@ function createWindow(targetURL = null) {
     loadMeeting(targetURL);
     setView('meet');
   } else if (created) {
-    setView(opensMeetHome() ? 'meet' : 'home');
+    setView('home');
   }
 
   return mainWindow;
@@ -1018,22 +1024,6 @@ ipcMain.handle('open-meeting', (event, value) => {
   }
   createWindow(targetURL);
   return { ok: true, message: 'Opening the meeting in MeetBridge…' };
-});
-
-ipcMain.handle('get-open-meet-home', (event) => isAppHome(event.sender) && opensMeetHome());
-
-ipcMain.handle('set-open-meet-home', (event, enabled) => {
-  if (!isAppHome(event.sender)) {
-    return { ok: false, message: 'Open the MeetBridge home screen to change this setting.' };
-  }
-  try {
-    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
-    fs.writeFileSync(settingsPath(), JSON.stringify({ openMeetHome: enabled === true }));
-  } catch (error) {
-    console.error('Could not save MeetBridge settings:', error);
-    return { ok: false, message: 'MeetBridge could not save this setting.' };
-  }
-  return { ok: true };
 });
 
 ipcMain.handle('set-view', (event, name) => {
