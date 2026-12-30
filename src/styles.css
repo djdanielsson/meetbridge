@@ -1,11 +1,15 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
+  --border: light-dark(#e5ebf3, #343946);
+  --muted: light-dark(#8290a4, #9aa4b7);
+  --label: light-dark(#53637a, #b4bdcd);
+  --heading: light-dark(#25344b, #e2e8f0);
   font:
     14px -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
-  color: #1e293b;
+  color: light-dark(#1e293b, #e2e8f0);
   font-synthesis: none;
 }
 
@@ -17,7 +21,7 @@ body {
   height: 100vh;
   margin: 0;
   overflow: hidden;
-  background: #e4eaf4;
+  background: light-dark(#e4eaf4, #1f2229);
 }
 
 /* Sidebar: its empty space and the strip above the panel move the window. */
@@ -46,7 +50,7 @@ body {
   border-radius: 14px;
   background: none;
   box-shadow: none;
-  color: #55617a;
+  color: light-dark(#55617a, #a9b2c3);
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -57,11 +61,11 @@ body {
   opacity: 1;
 }
 .rail button:hover {
-  background: rgba(255, 255, 255, 0.5);
+  background: light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.07));
 }
 .rail button[aria-current='page'] {
-  background: #fff;
-  color: #2f5fc9;
+  background: light-dark(#fff, #2c313c);
+  color: light-dark(#2f5fc9, #8fb0f5);
 }
 .live {
   display: none;
@@ -70,7 +74,7 @@ body {
   right: 18px;
   width: 13px;
   height: 13px;
-  border: 2px solid #e4eaf4;
+  border: 2px solid light-dark(#e4eaf4, #1f2229);
   border-radius: 50%;
   background: #2fa866;
 }
@@ -106,7 +110,7 @@ body[data-view='meet'][data-call='true'] .rail button[aria-current='page'] {
   inset: 8px 8px 8px 92px;
   overflow: hidden;
   border-radius: 10px;
-  background: #fff;
+  background: light-dark(#fff, #2c313c);
   box-shadow: 0 1px 4px rgba(20, 35, 70, 0.16);
 }
 body[data-view='meet'][data-call='true'] .panel {
@@ -117,7 +121,13 @@ body[data-view='meet'][data-call='true'] .panel {
   position: absolute;
   inset: 0;
   overflow-y: auto;
-  background: radial-gradient(ellipse at 82% 7%, rgba(171, 204, 255, 0.36), transparent 34rem), #f4f7fb;
+  background:
+    radial-gradient(
+      ellipse at 82% 7%,
+      light-dark(rgba(171, 204, 255, 0.36), rgba(70, 110, 190, 0.2)),
+      transparent 34rem
+    ),
+    light-dark(#f4f7fb, #17191f);
 }
 body[data-view='home'] .home-screen,
 body[data-view='deck'] .deck-screen {
@@ -155,24 +165,24 @@ body[data-view='meet'] .band {
 }
 .eyebrow {
   margin: 0 0 5px;
-  color: #8793a6;
+  color: light-dark(#8793a6, #8c96a8);
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 1.2px;
 }
 .brand h1 {
   margin: 0;
-  color: #17263d;
+  color: light-dark(#17263d, #eef2f8);
   font-size: 25px;
   letter-spacing: -0.6px;
 }
 .runtime {
   margin-left: auto;
   padding: 9px 12px;
-  border: 1px solid #e4eaf3;
+  border: 1px solid light-dark(#e4eaf3, #343946);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.72);
-  color: #65738a;
+  background: light-dark(rgba(255, 255, 255, 0.72), rgba(40, 44, 54, 0.72));
+  color: light-dark(#65738a, #a3adbf);
   font-size: 11px;
 }
 .dot {
@@ -187,32 +197,32 @@ body[data-view='meet'] .band {
 .join-card {
   margin-top: 30px;
   padding: 32px;
-  border: 1px solid rgba(220, 229, 241, 0.9);
+  border: 1px solid light-dark(rgba(220, 229, 241, 0.9), rgba(58, 64, 78, 0.9));
   border-radius: 22px;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 18px 50px rgba(45, 70, 110, 0.07);
+  background: light-dark(rgba(255, 255, 255, 0.94), rgba(35, 38, 47, 0.94));
+  box-shadow: 0 18px 50px light-dark(rgba(45, 70, 110, 0.07), rgba(0, 0, 0, 0.28));
 }
 .card-copy {
   margin-bottom: 25px;
 }
 .blue {
-  color: #3476e5;
+  color: light-dark(#3476e5, #6ea0f5);
 }
 .join-card h2 {
   margin: 0 0 8px;
-  color: #1c2b42;
+  color: light-dark(#1c2b42, #eef2f8);
   font-size: 25px;
   letter-spacing: -0.65px;
 }
 .card-copy > p:last-child {
   margin: 0;
-  color: #76849a;
+  color: light-dark(#76849a, #a3adbf);
   font-size: 13px;
 }
 label {
   display: block;
   margin-bottom: 8px;
-  color: #58677d;
+  color: light-dark(#58677d, #b4bdcd);
   font-size: 11px;
   font-weight: 650;
 }
@@ -225,11 +235,11 @@ input {
   flex: 1;
   height: 48px;
   padding: 0 15px;
-  border: 1px solid #dfe6f0;
+  border: 1px solid light-dark(#dfe6f0, #3a404e);
   border-radius: 11px;
   outline: none;
-  background: #fbfcfe;
-  color: #24344b;
+  background: light-dark(#fbfcfe, #1c1f27);
+  color: light-dark(#24344b, #e2e8f0);
   font: inherit;
 }
 input:focus {
@@ -237,7 +247,7 @@ input:focus {
   box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.11);
 }
 input::placeholder {
-  color: #a2adbd;
+  color: light-dark(#a2adbd, #6b7487);
 }
 button {
   height: 48px;
@@ -261,11 +271,11 @@ button span {
 .status {
   min-height: 18px;
   margin: 11px 0 0;
-  color: #8793a6;
+  color: light-dark(#8793a6, #8c96a8);
   font-size: 11px;
 }
 .status[data-error='true'] {
-  color: #b74b44;
+  color: light-dark(#b74b44, #f08a83);
 }
 
 .feature-grid {
@@ -277,9 +287,9 @@ button span {
 .feature {
   min-height: 182px;
   padding: 21px;
-  border: 1px solid #e5ebf3;
+  border: 1px solid var(--border);
   border-radius: 17px;
-  background: rgba(255, 255, 255, 0.7);
+  background: light-dark(rgba(255, 255, 255, 0.7), rgba(35, 38, 47, 0.7));
 }
 .feature-icon {
   display: grid;
@@ -291,49 +301,49 @@ button span {
   font-weight: 700;
 }
 .blue-bg {
-  color: #3476e5;
-  background: #eaf1ff;
+  color: light-dark(#3476e5, #6ea0f5);
+  background: light-dark(#eaf1ff, #24314d);
 }
 .green-bg {
-  color: #239b68;
-  background: #e7f7ef;
+  color: light-dark(#239b68, #4fcf97);
+  background: light-dark(#e7f7ef, #1e3a30);
 }
 .purple-bg {
-  color: #7955c7;
-  background: #f0eaff;
+  color: light-dark(#7955c7, #b095ee);
+  background: light-dark(#f0eaff, #322a4a);
 }
 .feature h3 {
   margin: 16px 0 7px;
-  color: #25344b;
+  color: var(--heading);
   font-size: 13px;
 }
 .feature p {
   margin: 0;
-  color: #8290a4;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.55;
 }
 .streamdeck {
   margin-top: 30px;
   padding: 23px;
-  border: 1px solid #e5ebf3;
+  border: 1px solid var(--border);
   border-radius: 17px;
-  background: rgba(255, 255, 255, 0.86);
+  background: light-dark(rgba(255, 255, 255, 0.86), rgba(35, 38, 47, 0.86));
 }
 .streamdeck h2 {
   margin: 0 0 7px;
-  color: #25344b;
+  color: var(--heading);
   font-size: 16px;
 }
 .streamdeck-heading p:last-child {
   max-width: 760px;
   margin: 0;
-  color: #8290a4;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.6;
 }
 .streamdeck-heading strong {
-  color: #53637a;
+  color: var(--label);
   font-weight: 650;
 }
 .streamdeck .status {
@@ -352,14 +362,14 @@ button span {
 }
 .streamdeck-action label {
   margin: 0;
-  color: #53637a;
+  color: var(--label);
   font-size: 11px;
 }
 .streamdeck-action input {
   height: 36px;
   padding: 0 10px;
-  background: #f8fafd;
-  color: #6b7789;
+  background: light-dark(#f8fafd, #1c1f27);
+  color: light-dark(#6b7789, #a3adbf);
   font:
     10px ui-monospace,
     SFMono-Regular,
@@ -373,7 +383,7 @@ button span {
 }
 .streamdeck-note {
   margin: 12px 0 0;
-  color: #9aa5b5;
+  color: light-dark(#9aa5b5, #7d879a);
   font-size: 10px;
   line-height: 1.5;
 }
@@ -384,18 +394,18 @@ button span {
   gap: 4px 20px;
   margin-top: 18px;
   padding: 22px;
-  border: 1px solid #e5ebf3;
+  border: 1px solid var(--border);
   border-radius: 17px;
-  background: rgba(255, 255, 255, 0.82);
+  background: light-dark(rgba(255, 255, 255, 0.82), rgba(35, 38, 47, 0.82));
 }
 .device-check h2 {
   margin: 0 0 6px;
-  color: #25344b;
+  color: var(--heading);
   font-size: 15px;
 }
 .device-check > div > p:last-child {
   margin: 0;
-  color: #8290a4;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.55;
 }
@@ -412,14 +422,14 @@ button span {
 .device-check .secondary-button {
   height: 36px;
   padding: 0 10px;
-  border: 1px solid #dfe6f0;
+  border: 1px solid light-dark(#dfe6f0, #3a404e);
   background: transparent;
   box-shadow: none;
-  color: #53637a;
+  color: var(--label);
   font-size: 11px;
 }
 .device-check .secondary-button:hover {
-  background: #f3f6fa;
+  background: light-dark(#f3f6fa, #2c313c);
 }
 .device-check button:disabled {
   cursor: wait;
@@ -430,7 +440,7 @@ button span {
   margin-top: 10px;
 }
 .device-check .status[data-error='true'] {
-  color: #b74b44;
+  color: light-dark(#b74b44, #f08a83);
 }
 @media (max-width: 920px) {
   .streamdeck-action {
@@ -442,7 +452,7 @@ button span {
 }
 footer {
   margin-top: 28px;
-  color: #9aa5b5;
+  color: light-dark(#9aa5b5, #7d879a);
   font-size: 10px;
   text-align: center;
 }

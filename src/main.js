@@ -9,6 +9,7 @@ const {
   session,
   systemPreferences,
   WebContentsView,
+  nativeTheme,
 } = require('electron');
 const crypto = require('node:crypto');
 const http = require('node:http');
@@ -27,16 +28,18 @@ const VIEWS = [
   { id: 'deck', label: 'Stream Deck' },
 ];
 // Makes the top of Google's page move the window, then gives its controls their clicks back.
-// The .screen background from styles.css, laid over Meet. Multiply keeps Meet text readable. Off during a call.
+// The .screen background from styles.css, laid over Meet. Multiply keeps Meet text readable. Off during a call and in dark mode.
 const MEET_TINT_CSS = `
-  html:not([data-meetbridge-call]) body::after {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: 2147483647;
-    pointer-events: none;
-    mix-blend-mode: multiply;
-    background: radial-gradient(ellipse at 82% 7%, rgba(171, 204, 255, 0.36), transparent 544px), #f4f7fb;
+  @media (prefers-color-scheme: light) {
+    html:not([data-meetbridge-call]) body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      pointer-events: none;
+      mix-blend-mode: multiply;
+      background: radial-gradient(ellipse at 82% 7%, rgba(171, 204, 255, 0.36), transparent 544px), #f4f7fb;
+    }
   }
 `;
 const MEET_DRAG_CSS = `
@@ -50,6 +53,8 @@ const MEET_DRAG_CSS = `
   [role=dialog], [role=tooltip], [tabindex="0"] {
     app-region: no-drag !important;
   }`;
+// The body background in styles.css, shown before the shell paints.
+const windowColor = () => (nativeTheme.shouldUseDarkColors ? '#1f2229' : '#e4eaf4');
 const APP_HOME_MEDIA_ORIGIN = 'meetbridge://device-check';
 const MEDIA_DECISIONS = new Map();
 const REMEMBERED_MEET_APPROVALS = new Map();
@@ -281,6 +286,38 @@ function zoomItem(label, accelerator, level) {
   });
 }
 
+function themePath() {
+  return path.join(app.getPath('userData'), 'theme');
+}
+
+function loadTheme() {
+  try {
+    const saved = fs.readFileSync(themePath(), 'utf8');
+    if (['light', 'dark'].includes(saved)) nativeTheme.themeSource = saved;
+  } catch {
+    // No saved choice: follow the system.
+  }
+}
+
+function setTheme(theme) {
+  nativeTheme.themeSource = theme;
+  try {
+    fs.writeFileSync(themePath(), theme);
+  } catch (error) {
+    console.error('Could not save the theme:', error.message);
+  }
+}
+
+function appearanceMenu() {
+  const submenu = ['light', 'dark', 'system'].map((theme) => ({
+    label: theme[0].toUpperCase() + theme.slice(1),
+    type: 'radio',
+    checked: nativeTheme.themeSource === theme,
+    click: () => setTheme(theme),
+  }));
+  return { label: 'Appearance', submenu };
+}
+
 function setApplicationMenu() {
   const viewMenu = [
     ...VIEWS.map(({ id, label }, index) => ({
@@ -291,6 +328,8 @@ function setApplicationMenu() {
         setView(id);
       },
     })),
+    { type: 'separator' },
+    appearanceMenu(),
     { type: 'separator' },
     pageItem('Reload', 'CmdOrCtrl+R', (contents) => contents.reload()),
     pageItem('Force Reload', 'Shift+CmdOrCtrl+R', (contents) => contents.reloadIgnoringCache()),
@@ -859,6 +898,19 @@ function layoutMeet() {
   );
 }
 
+// Google's pages have no dark theme of their own, so Chromium darkens them.
+async function setMeetDark() {
+  const debug = meetView?.webContents.debugger;
+  // A light theme needs no debugger session.
+  if (!debug || (!nativeTheme.shouldUseDarkColors && !debug.isAttached())) return;
+  try {
+    if (!debug.isAttached()) debug.attach();
+    await debug.sendCommand('Emulation.setAutoDarkModeOverride', { enabled: nativeTheme.shouldUseDarkColors });
+  } catch (error) {
+    console.error('Could not set dark mode for Meet:', error.message);
+  }
+}
+
 function sendState() {
   if (!mainWindow) return;
   mainWindow.webContents.send('state', { view: activeView, inCall, fullScreen: mainWindow.isFullScreen() });
@@ -929,7 +981,7 @@ function createMainWindow() {
     title: 'MeetBridge',
     titleBarStyle: 'hidden',
     trafficLightPosition: { x: 20, y: 20 },
-    backgroundColor: '#e4eaf4',
+    backgroundColor: windowColor(),
     webPreferences: { ...WEB_PREFERENCES, preload: path.join(__dirname, 'preload.js') },
   });
   // Stream Deck controls and calls must keep running while another screen is shown.
@@ -940,6 +992,8 @@ function createMainWindow() {
   dragCSSKey = null;
   mainWindow.contentView.addChildView(meetView);
   meetView.setVisible(false);
+  // Before the first load, so Meet never paints light first.
+  setMeetDark();
 
   const { webContents } = meetView;
   webContents.on('enter-html-full-screen', () => {
@@ -955,6 +1009,8 @@ function createMainWindow() {
   });
   webContents.on('dom-ready', () => {
     setMeetDrag(!mainWindow?.isFullScreen());
+    // Again for each page, in case the debugger detached.
+    setMeetDark();
     if (isMeetURL(webContents.getURL())) webContents.insertCSS(MEET_TINT_CSS, { cssOrigin: 'user' });
   });
   mainWindow.on('enter-full-screen', () => {
@@ -1013,6 +1069,11 @@ function isGoogleAuthURL(value) {
     return false;
   }
 }
+
+nativeTheme.on('updated', () => {
+  mainWindow?.setBackgroundColor(windowColor());
+  setMeetDark();
+});
 
 ipcMain.handle('open-meeting', (event, value) => {
   if (!isAppHome(event.sender)) {
@@ -1125,6 +1186,7 @@ if (!hasSingleInstance) {
   app.whenReady().then(async () => {
     loadRememberedMeetApprovals();
     configurePermissions();
+    loadTheme();
     setApplicationMenu();
     await startStreamDeckServer();
     const targetURL = pendingURL || launchTargetFromArguments(process.argv);
@@ -1148,3 +1210,5 @@ if (!hasSingleInstance) {
     if (process.platform !== 'darwin') app.quit();
   });
 }
+
+module.exports = { appearanceMenu };
