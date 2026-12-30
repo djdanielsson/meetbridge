@@ -22,6 +22,18 @@ mainMeetLink.addEventListener('click', async (event) => {
   status.dataset.error = result.ok ? 'false' : 'true';
 });
 
+const openMeetHome = document.querySelector('#open-meet-home');
+window.meetBridge.getOpenMeetHome().then((enabled) => {
+  openMeetHome.checked = enabled;
+});
+openMeetHome.addEventListener('change', async () => {
+  const result = await window.meetBridge.setOpenMeetHome(openMeetHome.checked);
+  if (result.ok) return;
+  openMeetHome.checked = !openMeetHome.checked;
+  status.textContent = result.message;
+  status.dataset.error = 'true';
+});
+
 async function checkInputDevice(name, kind) {
   const constraints = kind === 'camera' ? { video: true } : { audio: true };
   let stream;
