@@ -7,6 +7,7 @@ const {
   ipcMain,
   Menu,
   session,
+  shell,
   systemPreferences,
 } = require('electron');
 const crypto = require('node:crypto');
@@ -762,7 +763,9 @@ function secureWebContents(contents) {
       };
       return { action: 'allow', overrideBrowserWindowOptions };
     }
-    openLinkWindow(url);
+    // Links clicked in Meet (chat) go to the default browser. Popups of sign-in pages stay in the app.
+    if (isMeetURL(contents.getURL())) shell.openExternal(url).catch(() => openLinkWindow(url));
+    else openLinkWindow(url);
     return { action: 'deny' };
   });
 

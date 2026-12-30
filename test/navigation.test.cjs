@@ -9,6 +9,8 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'meetbridge-'));
 
 const handlers = {};
 const windows = [];
+const external = [];
+const shell = { openExternal: async (url) => external.push(url) };
 class BrowserWindow {
   constructor() {
     windows.push(this);
@@ -40,7 +42,7 @@ const app = {
 };
 const load = Module._load;
 Module._load = function (name, ...rest) {
-  return name === 'electron' ? { app, BrowserWindow, ipcMain: { handle() {} } } : load.call(this, name, ...rest);
+  return name === 'electron' ? { app, BrowserWindow, shell, ipcMain: { handle() {} } } : load.call(this, name, ...rest);
 };
 require('../src/main.js');
 
@@ -66,6 +68,10 @@ test('other sites never replace the meeting window; popups are guarded', () => {
     setWindowOpenHandler: (h) => (contents.open = h),
   };
   handlers['web-contents-created']({}, contents);
+  contents.getURL = () => 'https://meet.google.com/abc-defg-hij';
+  assert.strictEqual(contents.open({ url: 'https://claude.ai/' }).action, 'deny');
+  assert.deepStrictEqual(external, ['https://claude.ai/']);
+  contents.getURL = () => 'https://accounts.google.com/';
   assert.strictEqual(contents.open({ url: 'https://evil.example/' }).action, 'deny');
   const popup = contents.open({ url: 'https://accounts.google.com/' });
   assert.strictEqual(popup.action, 'allow');
