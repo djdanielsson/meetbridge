@@ -5,8 +5,9 @@ const {
   desktopCapturer,
   dialog,
   ipcMain,
-  shell,
+  Menu,
   session,
+  shell,
   systemPreferences,
 } = require('electron');
 const crypto = require('node:crypto');
@@ -33,6 +34,7 @@ const STREAM_DECK_ACTIONS = [
 ];
 
 let mainWindow = null;
+let linkWindow = null;
 let pendingURL = null;
 let pendingStreamDeckAction = null;
 let streamDeckServer = null;
@@ -221,6 +223,57 @@ function forgetRememberedMeetApprovals() {
     return false;
   }
   return true;
+}
+
+function settingsPath() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+function opensMeetHome() {
+  try {
+    return JSON.parse(fs.readFileSync(settingsPath(), 'utf8')).openMeetHome === true;
+  } catch {
+    return false;
+  }
+}
+
+function setApplicationMenu() {
+  const openMeetHome = {
+    label: 'Open Google Meet Homepage on Launch',
+    type: 'checkbox',
+    checked: opensMeetHome(),
+    click: (item) => {
+      try {
+        fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+        fs.writeFileSync(settingsPath(), JSON.stringify({ openMeetHome: item.checked }));
+      } catch (error) {
+        item.checked = !item.checked;
+        console.error('Could not save MeetBridge settings:', error);
+      }
+    },
+  };
+  const appMenu = [
+    { role: 'about' },
+    { type: 'separator' },
+    openMeetHome,
+    { type: 'separator' },
+    { role: 'services' },
+    { type: 'separator' },
+    { role: 'hide' },
+    { role: 'hideOthers' },
+    { role: 'unhide' },
+    { type: 'separator' },
+    { role: 'quit' },
+  ];
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { label: app.name, submenu: appMenu },
+      { role: 'fileMenu' },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' },
+    ]),
+  );
 }
 
 function streamDeckSecretPath() {
@@ -671,7 +724,78 @@ function configurePermissions() {
   );
 }
 
+const WEB_PREFERENCES = {
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  webSecurity: true,
+};
+
+// Electron has no address bar: the title shows the origin of every page that is not Meet or the home screen.
+function showOriginInTitle(contents) {
+  // The committed URL: getURL() can already report a pending load while the old page is still shown.
+  let url = '';
+  const update = (event) => {
+    if (url === APP_HOME_URL || isMeetURL(url)) return;
+    event.preventDefault();
+    BrowserWindow.fromWebContents(contents)?.setTitle(isWebURL(url) ? getOrigin(url) : 'Untrusted page');
+  };
+  contents.on('page-title-updated', update);
+  contents.on('did-navigate', (event, committedURL) => {
+    url = committedURL;
+    update(event);
+  });
+}
+
+// Applies to every window, popups included.
+function secureWebContents(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isStreamDeckControlURL(url) || !isWebURL(url)) return { action: 'deny' };
+    // Overrides the page's window.open features, so a popup cannot hide the title bar that shows its origin.
+    if (isMeetURL(url) || isGoogleAuthURL(url)) {
+      const overrideBrowserWindowOptions = {
+        frame: true,
+        titleBarStyle: 'default',
+        transparent: false,
+        fullscreen: false,
+        kiosk: false,
+        alwaysOnTop: false,
+      };
+      return { action: 'allow', overrideBrowserWindowOptions };
+    }
+    // Links clicked in Meet (chat) go to the default browser. Popups of sign-in pages stay in the app.
+    if (isMeetURL(contents.getURL())) shell.openExternal(url).catch(() => openLinkWindow(url));
+    else openLinkWindow(url);
+    return { action: 'deny' };
+  });
+
+  const guard = (event, url) => {
+    if (url === APP_HOME_URL || url.startsWith('devtools:')) return;
+    if (!isWebURL(url) || isStreamDeckControlURL(url)) event.preventDefault();
+  };
+  contents.on('will-navigate', guard);
+  contents.on('will-redirect', guard);
+
+  showOriginInTitle(contents);
+}
+
+// Other sites never replace the meeting window.
+function openLinkWindow(url) {
+  if (!linkWindow || linkWindow.isDestroyed()) {
+    linkWindow = new BrowserWindow({ width: 1100, height: 800, webPreferences: WEB_PREFERENCES });
+    linkWindow.on('closed', () => {
+      linkWindow = null;
+    });
+  }
+  linkWindow.loadURL(url);
+  linkWindow.show();
+  linkWindow.focus();
+  return linkWindow;
+}
+
 function createWindow(targetURL = null) {
+  if (targetURL && !isMeetURL(targetURL)) return openLinkWindow(targetURL);
+
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.show();
     mainWindow.focus();
@@ -686,36 +810,15 @@ function createWindow(targetURL = null) {
     minHeight: 650,
     title: 'MeetBridge',
     backgroundColor: '#f4f7fb',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-    },
-  });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isStreamDeckControlURL(url)) return { action: 'deny' };
-    if (isWebURL(url) && (isMeetURL(url) || isGoogleAuthURL(url))) return { action: 'allow' };
-    if (isWebURL(url)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith('file:') || url.startsWith('devtools:')) return;
-    if (isStreamDeckControlURL(url)) {
-      event.preventDefault();
-      return;
-    }
-    if (!isWebURL(url)) event.preventDefault();
+    webPreferences: { ...WEB_PREFERENCES, preload: path.join(__dirname, 'preload.js') },
   });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 
-  if (targetURL) mainWindow.loadURL(targetURL);
+  const startURL = targetURL || (opensMeetHome() ? `https://${MEET_HOST}/` : null);
+  if (startURL) mainWindow.loadURL(startURL);
   else mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
   return mainWindow;
@@ -733,7 +836,7 @@ function isGoogleAuthURL(value) {
 }
 
 ipcMain.handle('open-meeting', (event, value) => {
-  if (!event.senderFrame.url.startsWith('file:')) {
+  if (!isAppHome(event.sender)) {
     return { ok: false, message: 'Only the MeetBridge home screen can open a link.' };
   }
   const targetURL = normalizeMeetURL(value);
@@ -834,9 +937,12 @@ if (!hasSingleInstance) {
     }
   });
 
+  app.on('web-contents-created', (_event, contents) => secureWebContents(contents));
+
   app.whenReady().then(async () => {
     loadRememberedMeetApprovals();
     configurePermissions();
+    setApplicationMenu();
     await startStreamDeckServer();
     const targetURL = pendingURL || launchTargetFromArguments(process.argv);
     createWindow(targetURL);
@@ -852,7 +958,7 @@ if (!hasSingleInstance) {
   });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow) createWindow();
   });
 
   app.on('window-all-closed', () => {
