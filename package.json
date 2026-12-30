@@ -7,7 +7,8 @@
   "scripts": {
     "start": "electron .",
     "build:safari-extension": "xcodebuild -project MeetBridge.xcodeproj -scheme MeetBridgeExtension -configuration Release -derivedDataPath build/safari-extension ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build",
-    "package:mac": "npm run build:safari-extension && electron-builder --mac dmg --arm64 --publish never && ditto -c -k --sequesterRsrc --keepParent dist/mac-arm64/MeetBridge.app dist/MeetBridge-${npm_package_version}-arm64.zip"
+    "package:mac": "npm run build:safari-extension && electron-builder --mac dmg --arm64 --publish never && ditto -c -k --sequesterRsrc --keepParent dist/mac-arm64/MeetBridge.app dist/MeetBridge-${npm_package_version}-arm64.zip",
+    "test": "node --test"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -16,6 +17,7 @@
   "build": {
     "appId": "com.meetbridge.app",
     "productName": "MeetBridge",
+    "icon": "assets/icon.icns",
     "asar": true,
     "files": [
       "src/**/*",
@@ -51,6 +53,12 @@
         ]
       }
     },
-    "afterPack": "scripts/embed-safari-extension.cjs"
+    "afterPack": "scripts/embed-safari-extension.cjs",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "resetAdHocDarwinSignature": true
+    }
   }
 }

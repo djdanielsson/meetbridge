@@ -1,23 +1,26 @@
 const form = document.querySelector('#join-form');
 const input = document.querySelector('#meeting-link');
 const status = document.querySelector('#status');
-const mainMeetLink = document.querySelector('#main-meet-link');
 const deviceCheckButton = document.querySelector('#device-check-button');
 const deviceCheckStatus = document.querySelector('#device-check-status');
 const forgetMeetApprovalButton = document.querySelector('#forget-meet-approval-button');
 const streamDeckStatus = document.querySelector('#streamdeck-status');
 const streamDeckActions = document.querySelector('#streamdeck-actions');
 
+const navButtons = document.querySelectorAll('[data-go]');
+for (const button of navButtons) button.addEventListener('click', () => window.meetBridge.setView(button.dataset.go));
+window.meetBridge.onState(({ view, inCall, fullScreen }) => {
+  Object.assign(document.body.dataset, { view, call: inCall, fullscreen: fullScreen });
+  document.querySelector('#meet-label').textContent = inCall ? 'In call' : 'Meet';
+  for (const button of navButtons) {
+    if (button.dataset.go === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+});
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const result = await window.meetBridge.openMeeting(input.value);
-  status.textContent = result.message;
-  status.dataset.error = result.ok ? 'false' : 'true';
-});
-
-mainMeetLink.addEventListener('click', async (event) => {
-  event.preventDefault();
-  const result = await window.meetBridge.openMeeting(mainMeetLink.href);
   status.textContent = result.message;
   status.dataset.error = result.ok ? 'false' : 'true';
 });

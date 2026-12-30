@@ -5,9 +5,11 @@ const {
   desktopCapturer,
   dialog,
   ipcMain,
-  shell,
+  Menu,
   session,
   systemPreferences,
+  WebContentsView,
+  nativeTheme,
 } = require('electron');
 const crypto = require('node:crypto');
 const http = require('node:http');
@@ -18,6 +20,41 @@ const { pathToFileURL } = require('node:url');
 const APP_SCHEME = 'meetbridge';
 const MEET_HOST = 'meet.google.com';
 const APP_HOME_URL = pathToFileURL(path.join(__dirname, 'index.html')).href;
+const RAIL_WIDTH = 92;
+const PANEL_GAP = 8;
+const VIEWS = [
+  { id: 'home', label: 'Home' },
+  { id: 'meet', label: 'Google Meet' },
+  { id: 'deck', label: 'Stream Deck' },
+];
+// Makes the top of Google's page move the window, then gives its controls their clicks back.
+// The .screen background from styles.css, laid over Meet. Multiply keeps Meet text readable. Off during a call and in dark mode.
+const MEET_TINT_CSS = `
+  @media (prefers-color-scheme: light) {
+    html:not([data-meetbridge-call]) body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      pointer-events: none;
+      mix-blend-mode: multiply;
+      background: radial-gradient(ellipse at 82% 7%, rgba(171, 204, 255, 0.36), transparent 544px), #f4f7fb;
+    }
+  }
+`;
+const MEET_DRAG_CSS = `
+  html::before {
+    content: "" !important; position: fixed !important;
+    inset: 0 0 auto !important; height: 28px !important;
+    pointer-events: none !important; app-region: drag !important;
+  }
+  button, a, input, textarea, select, [contenteditable=true],
+  [role=button], [role=link], [role=tab], [role=menu], [role=listbox],
+  [role=dialog], [role=tooltip], [tabindex="0"] {
+    app-region: no-drag !important;
+  }`;
+// The body background in styles.css, shown before the shell paints.
+const windowColor = () => (nativeTheme.shouldUseDarkColors ? '#1f2229' : '#e4eaf4');
 const APP_HOME_MEDIA_ORIGIN = 'meetbridge://device-check';
 const MEDIA_DECISIONS = new Map();
 const REMEMBERED_MEET_APPROVALS = new Map();
@@ -33,6 +70,13 @@ const STREAM_DECK_ACTIONS = [
 ];
 
 let mainWindow = null;
+let meetView = null;
+let activeView = 'home';
+let inCall = false;
+let htmlFullScreen = false;
+let dragCSSKey = null;
+const committedURLs = new WeakMap();
+let linkWindow = null;
 let pendingURL = null;
 let pendingStreamDeckAction = null;
 let streamDeckServer = null;
@@ -95,13 +139,15 @@ function streamDeckActionFromURL(value) {
   }
 }
 
+const onMeetPage = () => isMeetURL(meetView?.webContents.getURL());
+
 function dispatchStreamDeckAction(action) {
   if (!action) return;
   if (!app.isReady()) {
     pendingStreamDeckAction = action;
     return;
   }
-  if (!mainWindow || mainWindow.isDestroyed() || !isMeetURL(mainWindow.webContents.getURL())) return;
+  if (!onMeetPage()) return;
   controlMeet(action).catch((error) => console.error('Could not run Stream Deck control:', error));
 }
 
@@ -223,6 +269,89 @@ function forgetRememberedMeetApprovals() {
   return true;
 }
 
+// The View menu roles act on the window's own page, which is only the shell in the main window.
+function pageItem(label, accelerator, run) {
+  const click = (_item, window) => {
+    const onMeet = window && window === mainWindow && activeView === 'meet';
+    const contents = onMeet ? meetView.webContents : window?.webContents;
+    if (contents) run(contents);
+  };
+  return { label, accelerator, click };
+}
+
+// Zoom would move the shell's sidebar away from the bounds of the Meet view.
+function zoomItem(label, accelerator, level) {
+  return pageItem(label, accelerator, (contents) => {
+    if (contents !== mainWindow?.webContents) contents.setZoomLevel(level(contents.getZoomLevel()));
+  });
+}
+
+function themePath() {
+  return path.join(app.getPath('userData'), 'theme');
+}
+
+function loadTheme() {
+  try {
+    const saved = fs.readFileSync(themePath(), 'utf8');
+    if (['light', 'dark'].includes(saved)) nativeTheme.themeSource = saved;
+  } catch {
+    // No saved choice: follow the system.
+  }
+}
+
+function setTheme(theme) {
+  nativeTheme.themeSource = theme;
+  try {
+    fs.writeFileSync(themePath(), theme);
+  } catch (error) {
+    console.error('Could not save the theme:', error.message);
+  }
+}
+
+function appearanceMenu() {
+  const submenu = ['light', 'dark', 'system'].map((theme) => ({
+    label: theme[0].toUpperCase() + theme.slice(1),
+    type: 'radio',
+    checked: nativeTheme.themeSource === theme,
+    click: () => setTheme(theme),
+  }));
+  return { label: 'Appearance', submenu };
+}
+
+function setApplicationMenu() {
+  const viewMenu = [
+    ...VIEWS.map(({ id, label }, index) => ({
+      label,
+      accelerator: `CmdOrCtrl+${index + 1}`,
+      click: () => {
+        createWindow();
+        setView(id);
+      },
+    })),
+    { type: 'separator' },
+    appearanceMenu(),
+    { type: 'separator' },
+    pageItem('Reload', 'CmdOrCtrl+R', (contents) => contents.reload()),
+    pageItem('Force Reload', 'Shift+CmdOrCtrl+R', (contents) => contents.reloadIgnoringCache()),
+    pageItem('Toggle Developer Tools', 'Alt+CmdOrCtrl+I', (contents) => contents.toggleDevTools()),
+    { type: 'separator' },
+    zoomItem('Actual Size', 'CmdOrCtrl+0', () => 0),
+    zoomItem('Zoom In', 'CmdOrCtrl+Plus', (level) => level + 0.5),
+    zoomItem('Zoom Out', 'CmdOrCtrl+-', (level) => level - 0.5),
+    { type: 'separator' },
+    { role: 'togglefullscreen' },
+  ];
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'fileMenu' },
+      { role: 'editMenu' },
+      { label: 'View', submenu: viewMenu },
+      { role: 'windowMenu' },
+    ]),
+  );
+}
+
 function streamDeckSecretPath() {
   return path.join(app.getPath('userData'), 'stream-deck-key');
 }
@@ -300,6 +429,10 @@ function runMeetBridgeControl(controlName) {
     element.click();
     return true;
   };
+
+  // A meeting URL is not enough: the pre-join screen has one too.
+  // shortcut: English labels only, like the other controls; match by Meet language if needed.
+  if (controlName === 'in-call') return Boolean(findControl(patterns.leave));
 
   if (controlName === 'reaction-thumbs-up') {
     return (async () => {
@@ -380,19 +513,19 @@ function runMeetBridgeControl(controlName) {
 }
 
 async function controlMeet(action) {
-  if (!mainWindow || mainWindow.isDestroyed() || !isMeetURL(mainWindow.webContents.getURL())) {
+  if (!onMeetPage()) {
     return { ok: false, message: 'Open a Google Meet in MeetBridge first.' };
   }
 
   if (action === 'hand') {
     mainWindow.show();
     mainWindow.focus();
-    mainWindow.webContents.focus();
+    setView('meet');
     const keyEvent = { keyCode: 'H', modifiers: ['control', 'meta'] };
     try {
-      mainWindow.webContents.sendInputEvent({ ...keyEvent, type: 'keyDown' });
+      meetView.webContents.sendInputEvent({ ...keyEvent, type: 'keyDown' });
       await new Promise((resolve) => setTimeout(resolve, 40));
-      mainWindow.webContents.sendInputEvent({ ...keyEvent, type: 'keyUp' });
+      meetView.webContents.sendInputEvent({ ...keyEvent, type: 'keyUp' });
       return { ok: true, message: 'Sent Meet’s raise/lower hand shortcut.' };
     } catch (error) {
       console.error('Could not send the Google Meet hand shortcut:', error);
@@ -405,12 +538,13 @@ async function controlMeet(action) {
   if (action === 'record') {
     mainWindow.show();
     mainWindow.focus();
+    setView('meet');
   }
 
   const code = `(${runMeetBridgeControl.toString()})(${JSON.stringify(action)})`;
 
   try {
-    const result = await mainWindow.webContents.executeJavaScript(code, true);
+    const result = await meetView.webContents.executeJavaScript(code, true);
     if (!result?.ok) await showMeetControlFeedback(result?.message || 'MeetBridge could not find that control.');
     return result;
   } catch (error) {
@@ -422,7 +556,7 @@ async function controlMeet(action) {
 }
 
 async function showMeetControlFeedback(message) {
-  if (!mainWindow || mainWindow.isDestroyed() || !isMeetURL(mainWindow.webContents.getURL())) return;
+  if (!onMeetPage()) return;
   const code = `(() => {
     const id = 'meetbridge-streamdeck-feedback';
     let toast = document.getElementById(id);
@@ -449,7 +583,7 @@ async function showMeetControlFeedback(message) {
     window.__meetBridgeStreamDeckFeedbackTimer = setTimeout(() => toast.remove(), 5500);
   })()`;
   try {
-    await mainWindow.webContents.executeJavaScript(code, true);
+    await meetView.webContents.executeJavaScript(code, true);
   } catch (error) {
     console.error('Could not show Meet control feedback:', error);
   }
@@ -671,52 +805,256 @@ function configurePermissions() {
   );
 }
 
-function createWindow(targetURL = null) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.show();
-    mainWindow.focus();
-    if (targetURL) mainWindow.loadURL(targetURL);
-    return mainWindow;
-  }
+const WEB_PREFERENCES = {
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  webSecurity: true,
+};
 
+// Electron has no address bar: the title shows the origin of every page that is not Meet or the home screen.
+function titleOf(contents) {
+  const url = committedURLs.get(contents);
+  if (!url) return 'MeetBridge';
+  if (url === APP_HOME_URL || isMeetURL(url)) return contents.getTitle();
+  return isWebURL(url) ? getOrigin(url) : 'Untrusted page';
+}
+
+// The meeting names the window while it is shown or live.
+function setWindowTitle() {
+  mainWindow.setTitle(activeView === 'meet' || inCall ? titleOf(meetView.webContents) : 'MeetBridge');
+}
+
+function showOriginInTitle(contents) {
+  const update = (event) => {
+    // The shell never names the window by itself.
+    if (contents === mainWindow?.webContents) return event.preventDefault();
+    if (contents === meetView?.webContents) return setWindowTitle();
+    const url = committedURLs.get(contents);
+    if (url === APP_HOME_URL || isMeetURL(url)) return;
+    event.preventDefault();
+    BrowserWindow.fromWebContents(contents)?.setTitle(titleOf(contents));
+  };
+  contents.on('page-title-updated', update);
+  // The committed URL: getURL() can already report a pending load while the old page is still shown.
+  contents.on('did-navigate', (event, url) => {
+    committedURLs.set(contents, url);
+    update(event);
+  });
+}
+
+// Applies to every window, popups included.
+function secureWebContents(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isStreamDeckControlURL(url) || !isWebURL(url)) return { action: 'deny' };
+    // Overrides the page's window.open features, so a popup cannot hide the title bar that shows its origin.
+    if (isMeetURL(url) || isGoogleAuthURL(url)) {
+      const overrideBrowserWindowOptions = {
+        frame: true,
+        titleBarStyle: 'default',
+        transparent: false,
+        fullscreen: false,
+        kiosk: false,
+        alwaysOnTop: false,
+      };
+      return { action: 'allow', overrideBrowserWindowOptions };
+    }
+    openLinkWindow(url);
+    return { action: 'deny' };
+  });
+
+  const guard = (event, url) => {
+    if (url === APP_HOME_URL || url.startsWith('devtools:')) return;
+    if (!isWebURL(url) || isStreamDeckControlURL(url)) event.preventDefault();
+  };
+  contents.on('will-navigate', guard);
+  contents.on('will-redirect', guard);
+
+  showOriginInTitle(contents);
+}
+
+// Other sites never replace the meeting window.
+function openLinkWindow(url) {
+  if (!linkWindow || linkWindow.isDestroyed()) {
+    linkWindow = new BrowserWindow({ width: 1100, height: 800, webPreferences: WEB_PREFERENCES });
+    linkWindow.on('closed', () => {
+      linkWindow = null;
+    });
+  }
+  linkWindow.loadURL(url);
+  linkWindow.show();
+  linkWindow.focus();
+  return linkWindow;
+}
+
+function layoutMeet() {
+  if (!meetView) return;
+  const { width, height } = mainWindow.getContentBounds();
+  meetView.setBorderRadius(htmlFullScreen ? 0 : 10);
+  meetView.setBounds(
+    htmlFullScreen
+      ? { x: 0, y: 0, width, height }
+      : { x: RAIL_WIDTH, y: PANEL_GAP, width: width - RAIL_WIDTH - PANEL_GAP, height: height - PANEL_GAP * 2 },
+  );
+}
+
+// Google's pages have no dark theme of their own, so Chromium darkens them.
+async function setMeetDark() {
+  const debug = meetView?.webContents.debugger;
+  // A light theme needs no debugger session.
+  if (!debug || (!nativeTheme.shouldUseDarkColors && !debug.isAttached())) return;
+  try {
+    if (!debug.isAttached()) debug.attach();
+    await debug.sendCommand('Emulation.setAutoDarkModeOverride', { enabled: nativeTheme.shouldUseDarkColors });
+  } catch (error) {
+    console.error('Could not set dark mode for Meet:', error.message);
+  }
+}
+
+function sendState() {
+  if (!mainWindow) return;
+  mainWindow.webContents.send('state', { view: activeView, inCall, fullScreen: mainWindow.isFullScreen() });
+  setWindowTitle();
+}
+
+function setView(name) {
+  if (!meetView || !VIEWS.some(({ id }) => id === name)) return;
+  activeView = name;
+  const { webContents } = meetView;
+  if (name === 'meet' && !webContents.getURL()) webContents.loadURL(`https://${MEET_HOST}/`);
+  meetView.setVisible(name === 'meet');
+  (name === 'meet' ? webContents : mainWindow.webContents).focus();
+  sendState();
+}
+
+// A full screen window cannot move, so the drag band would only block clicks there.
+async function setMeetDrag(on) {
+  const contents = meetView?.webContents;
+  if (!contents) return;
+  const oldKey = dragCSSKey;
+  dragCSSKey = null;
+  if (oldKey) await contents.removeInsertedCSS(oldKey).catch(() => {});
+  if (on && isMeetURL(contents.getURL())) dragCSSKey = await contents.insertCSS(MEET_DRAG_CSS, { cssOrigin: 'user' });
+}
+
+async function checkCall() {
+  const contents = meetView?.webContents;
+  if (!contents || contents.isLoadingMainFrame()) return;
+  const live =
+    isMeetURL(contents.getURL()) &&
+    (await contents.executeJavaScript(`(${runMeetBridgeControl.toString()})("in-call")`).catch(() => false));
+  if (!meetView || live === inCall) return;
+  inCall = live;
+  contents
+    .executeJavaScript(`document.documentElement.toggleAttribute('data-meetbridge-call', ${live})`)
+    .catch(() => {});
+  sendState();
+}
+
+// Never replace a live call without asking.
+function loadMeeting(url) {
+  const { webContents } = meetView;
+  // The Meet homepage must not replace a Meet page that can hold a call.
+  if (url === `https://${MEET_HOST}/` && onMeetPage()) return;
+  if (!inCall) return webContents.loadURL(url);
+  if (webContents.getURL() === url) return;
+  dialog
+    .showMessageBox(mainWindow, {
+      type: 'question',
+      message: 'Leave the current call?',
+      detail: url,
+      buttons: ['Stay in Call', 'Leave and Open Link'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    .then(({ response }) => {
+      if (response === 1) meetView?.webContents.loadURL(url);
+    });
+}
+
+function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
     minWidth: 900,
     minHeight: 650,
     title: 'MeetBridge',
-    backgroundColor: '#f4f7fb',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-    },
+    titleBarStyle: 'hidden',
+    trafficLightPosition: { x: 20, y: 20 },
+    backgroundColor: windowColor(),
+    webPreferences: { ...WEB_PREFERENCES, preload: path.join(__dirname, 'preload.js') },
   });
+  // Stream Deck controls and calls must keep running while another screen is shown.
+  meetView = new WebContentsView({ webPreferences: { ...WEB_PREFERENCES, backgroundThrottling: false } });
+  activeView = 'home';
+  inCall = false;
+  htmlFullScreen = false;
+  dragCSSKey = null;
+  mainWindow.contentView.addChildView(meetView);
+  meetView.setVisible(false);
+  // Before the first load, so Meet never paints light first.
+  setMeetDark();
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isStreamDeckControlURL(url)) return { action: 'deny' };
-    if (isWebURL(url) && (isMeetURL(url) || isGoogleAuthURL(url))) return { action: 'allow' };
-    if (isWebURL(url)) shell.openExternal(url);
-    return { action: 'deny' };
+  const { webContents } = meetView;
+  webContents.on('enter-html-full-screen', () => {
+    htmlFullScreen = true;
+    layoutMeet();
   });
-
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith('file:') || url.startsWith('devtools:')) return;
-    if (isStreamDeckControlURL(url)) {
-      event.preventDefault();
-      return;
-    }
-    if (!isWebURL(url)) event.preventDefault();
+  webContents.on('leave-html-full-screen', () => {
+    htmlFullScreen = false;
+    layoutMeet();
   });
+  webContents.on('did-start-navigation', (event) => {
+    if (event.isMainFrame && !event.isSameDocument) dragCSSKey = null;
+  });
+  webContents.on('dom-ready', () => {
+    setMeetDrag(!mainWindow?.isFullScreen());
+    // Again for each page, in case the debugger detached.
+    setMeetDark();
+    if (isMeetURL(webContents.getURL())) webContents.insertCSS(MEET_TINT_CSS, { cssOrigin: 'user' });
+  });
+  mainWindow.on('enter-full-screen', () => {
+    setMeetDrag(false);
+    sendState();
+  });
+  mainWindow.on('leave-full-screen', () => {
+    setMeetDrag(true);
+    sendState();
+  });
+  mainWindow.on('resize', layoutMeet);
 
+  const callCheck = setInterval(checkCall, 1000);
   mainWindow.on('closed', () => {
+    clearInterval(callCheck);
+    // Electron keeps child pages alive after their window closes, which would leave a call running.
+    webContents.close();
     mainWindow = null;
+    meetView = null;
   });
 
-  if (targetURL) mainWindow.loadURL(targetURL);
-  else mainWindow.loadFile(path.join(__dirname, 'index.html'));
+  // The shell is the app's own page and never goes anywhere else.
+  mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  mainWindow.webContents.on('did-finish-load', sendState);
+  mainWindow.loadFile(path.join(__dirname, 'index.html'));
+  layoutMeet();
+}
+
+function createWindow(targetURL = null) {
+  if (targetURL && !isMeetURL(targetURL)) return openLinkWindow(targetURL);
+
+  const created = !mainWindow || mainWindow.isDestroyed();
+  if (created) createMainWindow();
+  else {
+    mainWindow.show();
+    mainWindow.focus();
+  }
+
+  if (targetURL) {
+    loadMeeting(targetURL);
+    setView('meet');
+  } else if (created) {
+    setView('home');
+  }
 
   return mainWindow;
 }
@@ -732,8 +1070,13 @@ function isGoogleAuthURL(value) {
   }
 }
 
+nativeTheme.on('updated', () => {
+  mainWindow?.setBackgroundColor(windowColor());
+  setMeetDark();
+});
+
 ipcMain.handle('open-meeting', (event, value) => {
-  if (!event.senderFrame.url.startsWith('file:')) {
+  if (!isAppHome(event.sender)) {
     return { ok: false, message: 'Only the MeetBridge home screen can open a link.' };
   }
   const targetURL = normalizeMeetURL(value);
@@ -742,6 +1085,10 @@ ipcMain.handle('open-meeting', (event, value) => {
   }
   createWindow(targetURL);
   return { ok: true, message: 'Opening the meeting in MeetBridge…' };
+});
+
+ipcMain.handle('set-view', (event, name) => {
+  if (event.sender === mainWindow?.webContents) setView(name);
 });
 
 ipcMain.handle('forget-meet-media-approval', (event) => {
@@ -834,9 +1181,13 @@ if (!hasSingleInstance) {
     }
   });
 
+  app.on('web-contents-created', (_event, contents) => secureWebContents(contents));
+
   app.whenReady().then(async () => {
     loadRememberedMeetApprovals();
     configurePermissions();
+    loadTheme();
+    setApplicationMenu();
     await startStreamDeckServer();
     const targetURL = pendingURL || launchTargetFromArguments(process.argv);
     createWindow(targetURL);
@@ -852,10 +1203,12 @@ if (!hasSingleInstance) {
   });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow) createWindow();
   });
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
 }
+
+module.exports = { appearanceMenu };
