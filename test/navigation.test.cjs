@@ -9,6 +9,9 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'meetbridge-'));
 
 const handlers = {};
 const windows = [];
+const ipc = {};
+let menu;
+const Menu = { buildFromTemplate: (template) => template, setApplicationMenu: (value) => (menu = value) };
 class BrowserWindow {
   constructor() {
     windows.push(this);
@@ -22,7 +25,9 @@ class BrowserWindow {
   loadURL(url) {
     this.url = url;
   }
-  loadFile() {}
+  loadFile(file) {
+    this.url = path.basename(file);
+  }
   isDestroyed() {
     return false;
   }
@@ -40,7 +45,9 @@ const app = {
 };
 const load = Module._load;
 Module._load = function (name, ...rest) {
-  return name === 'electron' ? { app, BrowserWindow, ipcMain: { handle() {} } } : load.call(this, name, ...rest);
+  return name === 'electron'
+    ? { app, BrowserWindow, Menu, ipcMain: { handle: (name, handler) => (ipc[name] = handler) } }
+    : load.call(this, name, ...rest);
 };
 require('../src/main.js');
 
@@ -89,4 +96,17 @@ test('other sites never replace the meeting window; popups are guarded', () => {
     contents['will-navigate']({ preventDefault: () => (prevented = true) }, url);
     assert.strictEqual(prevented, blocked, url);
   }
+});
+
+test('the home screen setting adds View > Application Homepage', () => {
+  const homeURL = require('node:url').pathToFileURL(path.join(__dirname, '../src/index.html')).href;
+  const event = { sender: { isDestroyed: () => false, getURL: () => homeURL } };
+  const viewMenu = () => menu.find((item) => item.label === 'View').submenu;
+
+  assert.deepStrictEqual(ipc['set-open-meet-home'](event, false), { ok: true });
+  assert.notStrictEqual(viewMenu()[0].label, 'Application Homepage');
+  ipc['set-open-meet-home'](event, true);
+  assert.strictEqual(ipc['get-open-meet-home'](event), true);
+  viewMenu()[0].click();
+  assert.strictEqual(windows[0].url, 'index.html');
 });

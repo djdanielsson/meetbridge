@@ -237,39 +237,28 @@ function opensMeetHome() {
 }
 
 function setApplicationMenu() {
-  const openMeetHome = {
-    label: 'Open Google Meet Homepage on Launch',
-    type: 'checkbox',
-    checked: opensMeetHome(),
-    click: (item) => {
-      try {
-        fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
-        fs.writeFileSync(settingsPath(), JSON.stringify({ openMeetHome: item.checked }));
-      } catch (error) {
-        item.checked = !item.checked;
-        console.error('Could not save MeetBridge settings:', error);
-      }
-    },
-  };
-  const appMenu = [
-    { role: 'about' },
+  // The home screen is skipped on launch, so give the menu a way back to it.
+  const appHome = opensMeetHome()
+    ? [{ label: 'Application Homepage', click: () => createWindow(null, { appHome: true }) }, { type: 'separator' }]
+    : [];
+  const viewMenu = [
+    ...appHome,
+    { role: 'reload' },
+    { role: 'forceReload' },
+    { role: 'toggleDevTools' },
     { type: 'separator' },
-    openMeetHome,
+    { role: 'resetZoom' },
+    { role: 'zoomIn' },
+    { role: 'zoomOut' },
     { type: 'separator' },
-    { role: 'services' },
-    { type: 'separator' },
-    { role: 'hide' },
-    { role: 'hideOthers' },
-    { role: 'unhide' },
-    { type: 'separator' },
-    { role: 'quit' },
+    { role: 'togglefullscreen' },
   ];
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { label: app.name, submenu: appMenu },
+      { role: 'appMenu' },
       { role: 'fileMenu' },
       { role: 'editMenu' },
-      { role: 'viewMenu' },
+      { label: 'View', submenu: viewMenu },
       { role: 'windowMenu' },
     ]),
   );
@@ -790,13 +779,14 @@ function openLinkWindow(url) {
   return linkWindow;
 }
 
-function createWindow(targetURL = null) {
+function createWindow(targetURL = null, { appHome = false } = {}) {
   if (targetURL && !isMeetURL(targetURL)) return openLinkWindow(targetURL);
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.show();
     mainWindow.focus();
     if (targetURL) mainWindow.loadURL(targetURL);
+    else if (appHome) mainWindow.loadFile(path.join(__dirname, 'index.html'));
     return mainWindow;
   }
 
@@ -814,7 +804,7 @@ function createWindow(targetURL = null) {
     mainWindow = null;
   });
 
-  const startURL = targetURL || (opensMeetHome() ? `https://${MEET_HOST}/` : null);
+  const startURL = targetURL || (!appHome && opensMeetHome() ? `https://${MEET_HOST}/` : null);
   if (startURL) mainWindow.loadURL(startURL);
   else mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
@@ -842,6 +832,23 @@ ipcMain.handle('open-meeting', (event, value) => {
   }
   createWindow(targetURL);
   return { ok: true, message: 'Opening the meeting in MeetBridge…' };
+});
+
+ipcMain.handle('get-open-meet-home', (event) => isAppHome(event.sender) && opensMeetHome());
+
+ipcMain.handle('set-open-meet-home', (event, enabled) => {
+  if (!isAppHome(event.sender)) {
+    return { ok: false, message: 'Open the MeetBridge home screen to change this setting.' };
+  }
+  try {
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    fs.writeFileSync(settingsPath(), JSON.stringify({ openMeetHome: enabled === true }));
+  } catch (error) {
+    console.error('Could not save MeetBridge settings:', error);
+    return { ok: false, message: 'MeetBridge could not save this setting.' };
+  }
+  setApplicationMenu();
+  return { ok: true };
 });
 
 ipcMain.handle('forget-meet-media-approval', (event) => {
