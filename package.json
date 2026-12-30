@@ -17,6 +17,7 @@
   "build": {
     "appId": "com.meetbridge.app",
     "productName": "MeetBridge",
+    "icon": "assets/icon.icns",
     "asar": true,
     "files": [
       "src/**/*",

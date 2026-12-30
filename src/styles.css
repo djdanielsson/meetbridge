@@ -33,31 +33,8 @@ body {
   gap: 16px;
 }
 .mark {
-  position: relative;
-  display: flex;
-  width: 54px;
-  height: 54px;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  border-radius: 17px;
-  background: linear-gradient(145deg, #4285f4, #2463d7);
-  box-shadow: 0 8px 20px rgba(38, 99, 215, 0.2);
-}
-.mark span {
-  display: block;
-  width: 6px;
-  height: 23px;
-  border-radius: 6px;
-  background: white;
-}
-.mark span:first-child {
-  height: 15px;
-  opacity: 0.74;
-}
-.mark span:last-child {
-  height: 18px;
-  opacity: 0.87;
+  width: 64px;
+  height: 64px;
 }
 .eyebrow {
   margin: 0 0 5px;
