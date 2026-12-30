@@ -59,7 +59,7 @@ If MeetBridge does not appear in Safari's Extensions settings or the bundled ext
 This is a temporary development install. Safari removes temporary extensions when you quit Safari, so repeat these steps after restarting Safari. Keep the repository folder in place while using the temporary extension.
 
 - Clicked Google Meet links in Safari and direct visits to `meet.google.com` are forwarded to MeetBridge. This also covers a Meet link opened from Slack when Safari is the default browser; Safari closes the temporary tab after forwarding a direct Meet navigation.
-- To skip the MeetBridge home screen, select **Open Google Meet homepage directly when application starts** on the home screen. To see the home screen again, choose **View → Application Homepage** in the menu bar.
+- To skip the MeetBridge home screen, select **Open Google Meet homepage directly when application starts** on the home screen. The sidebar switches between **Home**, **Meet** and **Stream Deck** (also in the **View** menu, ⌘1 to ⌘3), and Meet stays open while you use the other screens. Drag the window by the sidebar or the top edge of a screen. If a meeting link arrives during a call, MeetBridge asks before it leaves the call.
 - To have links from other apps open MeetBridge directly, select it as the default browser in **System Settings → Desktop & Dock**. Non-Meet links then open in MeetBridge's normal browser window.
 - The app validates custom-scheme links and only opens `https://meet.google.com` in the meeting window.
 
@@ -69,7 +69,7 @@ MeetBridge asks before granting Google Meet access to camera or microphone, then
 
 ## Stream Deck controls
 
-MeetBridge exposes a small authenticated control service on `127.0.0.1` while the app is running. On the home screen, copy the URL beside each action. In Stream Deck, add **System → Website**, paste the URL, and enable **GET request in background**. The controls target the Google Meet open inside MeetBridge, even when its window is not focused.
+MeetBridge exposes a small authenticated control service on `127.0.0.1` while the app is running. On the **Stream Deck** screen, copy the URL beside each action. In Stream Deck, add **System → Website**, paste the URL, and enable **GET request in background**. The controls target the Google Meet open inside MeetBridge, even when its window is not focused.
 
 Available actions are microphone, camera, hand raise/lower, thumbs-up reaction, Meet notes, leaving the meeting, and recording (the final action). Recording brings MeetBridge forward and opens Meet's recording flow; review and confirm the recording in Meet. Google controls recording eligibility and participant notifications. Notes and recording depend on your account and meeting permissions. The app stores the random control key in its private application data folder, so keep the copied URLs private. Google may change its page labels, which can require updating the control matchers.
 
